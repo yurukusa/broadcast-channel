@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Broadcast Channel API Playground</title>
+<meta name="description" content="Interactive playground for the Broadcast Channel API - explore tab-to-tab messaging, state sync, leader election, and more.">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;--surface:#161b22;--surface2:#1c2129;--border:#30363d;
+  --text:#e6edf3;--text2:#8b949e;--accent:#58a6ff;--accent2:#3fb950;
+  --warn:#d29922;--error:#f85149;--purple:#bc8cff;
+  --radius:8px;--mono:'SF Mono',Monaco,Consolas,'Liberation Mono',monospace;
+}
+html{font-size:15px}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;
+  background:var(--bg);color:var(--text);line-height:1.6;min-height:100vh}
+
+/* Header */
+.header{background:var(--surface);border-bottom:1px solid var(--border);padding:1rem 1.5rem;
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem}
+.header h1{font-size:1.4rem;font-weight:600;display:flex;align-items:center;gap:.5rem}
+.header h1 .icon{font-size:1.2rem;opacity:.8}
+.tab-id{font-size:.8rem;color:var(--text2);background:var(--surface2);
+  padding:.2rem .6rem;border-radius:12px;border:1px solid var(--border);font-family:var(--mono)}
+.support-badge{font-size:.75rem;padding:.25rem .6rem;border-radius:12px;font-weight:500}
+.support-badge.yes{background:#3fb95020;color:var(--accent2);border:1px solid #3fb95040}
+.support-badge.no{background:#f8514920;color:var(--error);border:1px solid #f8514940}
+
+/* Layout */
+.container{max-width:1400px;margin:0 auto;padding:1rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+/* Panels */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.panel-header{padding:.75rem 1rem;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+.panel-title{font-size:.9rem;font-weight:600;display:flex;align-items:center;gap:.4rem}
+.panel-title .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.panel-body{padding:1rem}
+
+/* Buttons */
+.btn{display:inline-flex;align-items:center;gap:.35rem;padding:.4rem .8rem;
+  border-radius:6px;border:1px solid var(--border);background:var(--surface2);
+  color:var(--text);font-size:.8rem;cursor:pointer;transition:all .15s;font-family:inherit}
+.btn:hover{background:var(--border);border-color:var(--text2)}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:hover{opacity:.85}
+.btn.danger{background:#f8514920;color:var(--error);border-color:#f8514940}
+.btn.danger:hover{background:#f8514940}
+.btn.success{background:#3fb95020;color:var(--accent2);border-color:#3fb95040}
+.btn.success:hover{background:#3fb95040}
+.btn.small{padding:.25rem .5rem;font-size:.75rem}
+
+/* Input */
+input[type=text],textarea,select{width:100%;padding:.45rem .7rem;border-radius:6px;
+  border:1px solid var(--border);background:var(--surface2);color:var(--text);
+  font-family:var(--mono);font-size:.85rem;outline:none;transition:border-color .15s}
+input[type=text]:focus,textarea:focus{border-color:var(--accent)}
+textarea{resize:vertical;min-height:60px}
+label{font-size:.8rem;color:var(--text2);display:block;margin-bottom:.3rem}
+
+/* Log area */
+.log{background:var(--bg);border:1px solid var(--border);border-radius:6px;
+  padding:.5rem;max-height:260px;overflow-y:auto;font-family:var(--mono);font-size:.78rem;
+  line-height:1.7}
+.log:empty::before{content:'Waiting for messages...';color:var(--text2);font-style:italic}
+.log-entry{padding:.15rem .4rem;border-radius:4px;display:flex;gap:.5rem;align-items:flex-start}
+.log-entry:hover{background:var(--surface2)}
+.log-time{color:var(--text2);white-space:nowrap;flex-shrink:0}
+.log-badge{padding:0 .35rem;border-radius:3px;font-size:.7rem;font-weight:600;flex-shrink:0}
+.log-badge.sent{background:#58a6ff25;color:var(--accent)}
+.log-badge.recv{background:#3fb95025;color:var(--accent2)}
+.log-badge.system{background:#d2992225;color:var(--warn)}
+.log-badge.error{background:#f8514925;color:var(--error)}
+.log-msg{word-break:break-all}
+
+/* Code block */
+.code-block{position:relative;background:var(--bg);border:1px solid var(--border);
+  border-radius:6px;margin-top:.5rem;overflow:hidden}
+.code-block pre{padding:.75rem 1rem;overflow-x:auto;font-family:var(--mono);
+  font-size:.78rem;line-height:1.6;color:var(--text2);white-space:pre;margin:0}
+.code-block .copy-btn{position:absolute;top:.4rem;right:.4rem;padding:.2rem .5rem;
+  font-size:.7rem;background:var(--surface2);border:1px solid var(--border);
+  color:var(--text2);border-radius:4px;cursor:pointer}
+.code-block .copy-btn:hover{color:var(--text);border-color:var(--text2)}
+
+/* Presets */
+.presets{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.75rem}
+.preset-btn{padding:.3rem .6rem;font-size:.75rem;border-radius:12px;
+  border:1px solid var(--border);background:var(--surface2);color:var(--text2);
+  cursor:pointer;transition:all .15s}
+.preset-btn:hover,.preset-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+/* Leader badge */
+.leader-status{display:flex;align-items:center;gap:.5rem;padding:.5rem .75rem;
+  border-radius:6px;font-size:.85rem;font-weight:500}
+.leader-status.is-leader{background:#3fb95015;border:1px solid #3fb95040;color:var(--accent2)}
+.leader-status.not-leader{background:var(--surface2);border:1px solid var(--border);color:var(--text2)}
+
+/* State row */
+.state-row{display:flex;align-items:center;justify-content:space-between;
+  padding:.5rem .75rem;border-radius:6px;background:var(--surface2);margin-bottom:.4rem}
+.state-key{font-family:var(--mono);font-size:.82rem;color:var(--accent)}
+.state-val{font-family:var(--mono);font-size:.82rem;font-weight:600}
+
+/* Auth state */
+.auth-display{display:flex;align-items:center;gap:.5rem;padding:.6rem 1rem;
+  border-radius:6px;font-size:.9rem;font-weight:500;margin-bottom:.75rem}
+.auth-display.logged-in{background:#3fb95015;border:1px solid #3fb95040;color:var(--accent2)}
+.auth-display.logged-out{background:#f8514915;border:1px solid #f8514940;color:var(--error)}
+
+/* Tabs list */
+.tabs-list{display:flex;flex-wrap:wrap;gap:.3rem;margin-bottom:.5rem}
+.tab-pill{padding:.2rem .5rem;font-size:.72rem;border-radius:10px;
+  font-family:var(--mono);border:1px solid var(--border);background:var(--surface2);color:var(--text2)}
+.tab-pill.self{border-color:var(--accent);color:var(--accent)}
+
+/* Scrollbar */
+.log::-webkit-scrollbar{width:6px}
+.log::-webkit-scrollbar-track{background:transparent}
+.log::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+/* Full width panel */
+.full-width{grid-column:1/-1}
+
+/* Spacing helpers */
+.mt-sm{margin-top:.5rem}
+.mb-sm{margin-bottom:.5rem}
+.gap-sm{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.flex-col{display:flex;flex-direction:column;gap:.5rem}
+
+/* Counter */
+.counter-display{font-size:2.5rem;font-weight:700;font-family:var(--mono);
+  text-align:center;padding:1rem;color:var(--accent)}
+
+/* Pulse animation for leader */
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.pulse{animation:pulse 2s ease-in-out infinite}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1><span class="icon">&#x1F4E1;</span> Broadcast Channel API Playground</h1>
+  <div class="gap-sm">
+    <span class="tab-id" id="tabIdDisplay">Tab: ---</span>
+    <span class="support-badge" id="supportBadge">Checking...</span>
+  </div>
+</div>
+
+<div class="container">
+  <!-- Presets -->
+  <div class="panel mb-sm" style="margin-bottom:1rem">
+    <div class="panel-header">
+      <span class="panel-title"><span class="dot" style="background:var(--purple)"></span> Presets</span>
+      <span style="font-size:.75rem;color:var(--text2)">Click to load example scenarios</span>
+    </div>
+    <div class="panel-body">
+      <div class="presets" id="presetsBar">
+        <button class="preset-btn" data-preset="hello">Hello World</button>
+        <button class="preset-btn" data-preset="counter">Sync Counter</button>
+        <button class="preset-btn" data-preset="theme">Theme Toggle</button>
+        <button class="preset-btn" data-preset="broadcast-json">JSON Broadcast</button>
+        <button class="preset-btn" data-preset="ping">Ping/Pong</button>
+        <button class="preset-btn" data-preset="typing">Typing Indicator</button>
+        <button class="preset-btn" data-preset="notification">Cross-Tab Notification</button>
+      </div>
+      <div class="code-block" id="presetCode" style="display:none">
+        <button class="copy-btn" onclick="copyCode('presetCodePre')">Copy</button>
+        <pre id="presetCodePre"></pre>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- 1. Tab-to-Tab Messaging -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title"><span class="dot" style="background:var(--accent)"></span> Tab-to-Tab Messaging</span>
+        <button class="btn small" onclick="window.open(location.href,'_blank')">+ Open New Tab</button>
+      </div>
+      <div class="panel-body flex-col">
+        <div>
+          <label>Active Tabs</label>
+          <div class="tabs-list" id="tabsList"></div>
+        </div>
+        <div>
+          <label>Channel Name</label>
+          <input type="text" id="msgChannel" value="playground" placeholder="channel name">
+        </div>
+        <div>
+          <label>Message</label>
+          <div class="gap-sm">
+            <input type="text" id="msgInput" placeholder="Type a message..." style="flex:1">
+            <button class="btn primary" id="sendBtn" onclick="sendMessage()">Send</button>
+          </div>
+        </div>
+        <div>
+          <label>Message Log</label>
+          <div class="log" id="msgLog"></div>
+        </div>
+        <div class="code-block">
+          <button class="copy-btn" onclick="copyCode('code1')">Copy</button>
+          <pre id="code1">// Send a message to all tabs on the same origin
+const channel = new BroadcastChannel('playground');
+channel.postMessage({ text: 'Hello!', sender: 'tab-1' });
+
+// Receive messages from other tabs
+channel.onmessage = (event) => {
+  console.log('Received:', event.data);
+};
+
+// Close when done
+channel.close();</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Shared State Sync -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title"><span class="dot" style="background:var(--accent2)"></span> Shared State Sync</span>
+        <button class="btn small" onclick="resetSharedState()">Reset</button>
+      </div>
+      <div class="panel-body flex-col">
+        <p style="font-size:.8rem;color:var(--text2)">Changes sync instantly across all open tabs.</p>
+        <div class="state-row">
+          <span class="state-key">counter</span>
+          <div class="gap-sm">
+            <button class="btn small" onclick="updateState('counter',-1)">-</button>
+            <span class="state-val" id="stateCounter">0</span>
+            <button class="btn small" onclick="updateState('counter',1)">+</button>
+          </div>
+        </div>
+        <div class="state-row">
+          <span class="state-key">theme</span>
+          <div class="gap-sm">
+            <button class="btn small" id="themeDark" onclick="updateState('theme','dark')">Dark</button>
+            <button class="btn small" id="themeLight" onclick="updateState('theme','light')">Light</button>
+            <span class="state-val" id="stateTheme">dark</span>
+          </div>
+        </div>
+        <div class="state-row">
+          <span class="state-key">status</span>
+          <div class="gap-sm">
+            <select id="statusSelect" onchange="updateState('status',this.value)">
+              <option value="online">online</option>
+              <option value="away">away</option>
+              <option value="busy">busy</option>
+              <option value="offline">offline</option>
+            </select>
+            <span class="state-val" id="stateStatus">online</span>
+          </div>
+        </div>
+        <div>
+          <label>Sync Log</label>
+          <div class="log" id="stateLog"></div>
+        </div>
+        <div class="code-block">
+          <button class="copy-btn" onclick="copyCode('code2')">Copy</button>
+          <pre id="code2">// Sync state across tabs
+const stateChannel = new BroadcastChannel('shared-state');
+
+function updateState(key, value) {
+  state[key] = value;
+  stateChannel.postMessage({ key, value, sender: tabId });
+}
+
+stateChannel.onmessage = (e) => {
+  state[e.data.key] = e.data.value;
+  renderState(); // Update UI
+};</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Leader Election -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title"><span class="dot" style="background:var(--warn)"></span> Leader Election</span>
+        <button class="btn small" onclick="forceElection()">Force Election</button>
+      </div>
+      <div class="panel-body flex-col">
+        <p style="font-size:.8rem;color:var(--text2)">The oldest active tab becomes the leader. Leaders handle shared tasks (API polling, notifications).</p>
+        <div class="leader-status not-leader" id="leaderDisplay">
+          <span id="leaderIcon">&#9711;</span>
+          <span id="leaderText">Determining leader...</span>
+        </div>
+        <div class="state-row">
+          <span class="state-key">leader tab</span>
+          <span class="state-val" id="currentLeader">---</span>
+        </div>
+        <div class="state-row">
+          <span class="state-key">election count</span>
+          <span class="state-val" id="electionCount">0</span>
+        </div>
+        <div>
+          <label>Election Log</label>
+          <div class="log" id="leaderLog"></div>
+        </div>
+        <div class="code-block">
+          <button class="copy-btn" onclick="copyCode('code3')">Copy</button>
+          <pre id="code3">// Simple leader election via BroadcastChannel
+const election = new BroadcastChannel('leader-election');
+let isLeader = false;
+
+function startElection() {
+  election.postMessage({
+    type: 'election',
+    tabId: myId,
+    timestamp: Date.now()
+  });
+  // Oldest tab (lowest timestamp) wins
+  setTimeout(() => {
+    if (!receivedOlderClaim) {
+      isLeader = true;
+      election.postMessage({ type: 'leader', tabId: myId });
+    }
+  }, 500);
+}</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Log Out Everywhere -->
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title"><span class="dot" style="background:var(--error)"></span> Log Out Everywhere</span>
+      </div>
+      <div class="panel-body flex-col">
+        <p style="font-size:.8rem;color:var(--text2)">Click logout in any tab and all tabs respond instantly. A common real-world pattern.</p>
+        <div class="auth-display logged-in" id="authDisplay">
+          <span id="authIcon">&#9989;</span>
+          <span id="authText">Logged in as user@example.com</span>
+        </div>
+        <div class="gap-sm">
+          <button class="btn danger" id="logoutBtn" onclick="doLogout()">Log Out All Tabs</button>
+          <button class="btn success" id="loginBtn" onclick="doLogin()" style="display:none">Log In</button>
+        </div>
+        <div class="mt-sm">
+          <label>Auth Log</label>
+          <div class="log" id="authLog"></div>
+        </div>
+        <div class="code-block">
+          <button class="copy-btn" onclick="copyCode('code4')">Copy</button>
+          <pre id="code4">// Log out across all tabs
+const authChannel = new BroadcastChannel('auth');
+
+function logout() {
+  sessionStorage.clear();
+  authChannel.postMessage({ type: 'logout' });
+  redirectToLogin();
+}
+
+authChannel.onmessage = (e) => {
+  if (e.data.type === 'logout') {
+    sessionStorage.clear();
+    redirectToLogin(); // All tabs log out
+  }
+};</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Channel Monitor (full width) -->
+    <div class="panel full-width">
+      <div class="panel-header">
+        <span class="panel-title"><span class="dot" style="background:var(--purple)"></span> Channel Monitor</span>
+        <div class="gap-sm">
+          <input type="text" id="monitorChannel" value="playground" placeholder="Channel to monitor..." style="width:180px">
+          <button class="btn small primary" id="monitorToggle" onclick="toggleMonitor()">Start Monitoring</button>
+          <button class="btn small" onclick="clearMonitor()">Clear</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <p style="font-size:.8rem;color:var(--text2);margin-bottom:.5rem">
+          Listens on any channel and shows all messages with timestamps, types, and payload.
+        </p>
+        <div class="log" id="monitorLog" style="max-height:300px"></div>
+        <div class="code-block">
+          <button class="copy-btn" onclick="copyCode('code5')">Copy</button>
+          <pre id="code5">// Monitor all messages on a channel
+const monitor = new BroadcastChannel('playground');
+
+monitor.onmessage = (event) => {
+  console.log({
+    timestamp: new Date().toISOString(),
+    origin: event.origin,
+    data: event.data,
+    type: typeof event.data
+  });
+};
+
+// Tip: open DevTools Console in multiple tabs
+// to see messages flow in real-time</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== Tab Identity =====
+const TAB_ID = crypto.randomUUID().slice(0, 8);
+const TAB_CREATED = Date.now();
+document.getElementById('tabIdDisplay').textContent = 'Tab: ' + TAB_ID;
+
+// ===== Browser Support =====
+const supported = typeof BroadcastChannel !== 'undefined';
+const badge = document.getElementById('supportBadge');
+if (supported) {
+  badge.textContent = 'BroadcastChannel: Supported';
+  badge.classList.add('yes');
+} else {
+  badge.textContent = 'BroadcastChannel: Not Supported';
+  badge.classList.add('no');
+}
+
+// ===== Utility =====
+function ts() {
+  return new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 });
+}
+
+function addLog(logEl, badge, msg) {
+  const el = document.createElement('div');
+  el.className = 'log-entry';
+  el.innerHTML = `<span class="log-time">${ts()}</span><span class="log-badge ${badge}">${badge}</span><span class="log-msg">${escapeHtml(msg)}</span>`;
+  logEl.appendChild(el);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = String(s);
+  return d.innerHTML;
+}
+
+function copyCode(id) {
+  const text = document.getElementById(id).textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById(id).closest('.code-block').querySelector('.copy-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+}
+
+if (!supported) {
+  document.querySelectorAll('.btn.primary, .btn.danger, .btn.success').forEach(b => b.disabled = true);
+}
+
+// ===== 1. Tab-to-Tab Messaging =====
+const msgChannel = new BroadcastChannel('playground');
+const msgLog = document.getElementById('msgLog');
+const msgInput = document.getElementById('msgInput');
+
+// Track active tabs via presence channel
+const presenceChannel = new BroadcastChannel('tab-presence');
+const activeTabs = new Map();
+activeTabs.set(TAB_ID, { id: TAB_ID, created: TAB_CREATED });
+
+function renderTabs() {
+  const el = document.getElementById('tabsList');
+  const sorted = [...activeTabs.values()].sort((a, b) => a.created - b.created);
+  el.innerHTML = sorted.map(t =>
+    `<span class="tab-pill ${t.id === TAB_ID ? 'self' : ''}">${t.id}${t.id === TAB_ID ? ' (you)' : ''}</span>`
+  ).join('');
+}
+
+presenceChannel.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === 'announce' || d.type === 'heartbeat') {
+    activeTabs.set(d.tabId, { id: d.tabId, created: d.created });
+    if (d.type === 'announce') {
+      // Reply so the new tab knows about us
+      presenceChannel.postMessage({ type: 'heartbeat', tabId: TAB_ID, created: TAB_CREATED });
+    }
+    renderTabs();
+  } else if (d.type === 'leave') {
+    activeTabs.delete(d.tabId);
+    renderTabs();
+  }
+};
+
+// Announce presence
+presenceChannel.postMessage({ type: 'announce', tabId: TAB_ID, created: TAB_CREATED });
+renderTabs();
+
+// Cleanup on unload
+window.addEventListener('beforeunload', () => {
+  presenceChannel.postMessage({ type: 'leave', tabId: TAB_ID });
+  leaderChannel.postMessage({ type: 'leave', tabId: TAB_ID, created: TAB_CREATED });
+});
+
+// Messaging
+function sendMessage() {
+  const text = msgInput.value.trim();
+  if (!text) return;
+  const payload = { type: 'chat', text, sender: TAB_ID, timestamp: Date.now() };
+  msgChannel.postMessage(payload);
+  addLog(msgLog, 'sent', `[${TAB_ID}] ${text}`);
+  msgInput.value = '';
+}
+
+msgChannel.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === 'chat') {
+    addLog(msgLog, 'recv', `[${d.sender}] ${d.text}`);
+  }
+};
+
+msgInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendMessage(); });
+
+// ===== 2. Shared State Sync =====
+const stateChannel = new BroadcastChannel('shared-state');
+const stateLog = document.getElementById('stateLog');
+const sharedState = { counter: 0, theme: 'dark', status: 'online' };
+
+function renderState() {
+  document.getElementById('stateCounter').textContent = sharedState.counter;
+  document.getElementById('stateTheme').textContent = sharedState.theme;
+  document.getElementById('stateStatus').textContent = sharedState.status;
+  document.getElementById('statusSelect').value = sharedState.status;
+}
+
+function updateState(key, value) {
+  if (key === 'counter') {
+    sharedState.counter += value;
+  } else {
+    sharedState[key] = value;
+  }
+  renderState();
+  stateChannel.postMessage({ key, value: sharedState[key], sender: TAB_ID });
+  addLog(stateLog, 'sent', `${key} = ${JSON.stringify(sharedState[key])}`);
+}
+
+function resetSharedState() {
+  sharedState.counter = 0;
+  sharedState.theme = 'dark';
+  sharedState.status = 'online';
+  renderState();
+  stateChannel.postMessage({ key: '__reset', value: null, sender: TAB_ID });
+  addLog(stateLog, 'system', 'State reset');
+}
+
+stateChannel.onmessage = (e) => {
+  const d = e.data;
+  if (d.key === '__reset') {
+    sharedState.counter = 0;
+    sharedState.theme = 'dark';
+    sharedState.status = 'online';
+    renderState();
+    addLog(stateLog, 'recv', `State reset by ${d.sender}`);
+    return;
+  }
+  sharedState[d.key] = d.value;
+  renderState();
+  addLog(stateLog, 'recv', `${d.key} = ${JSON.stringify(d.value)} (from ${d.sender})`);
+};
+
+renderState();
+
+// ===== 3. Leader Election =====
+const leaderChannel = new BroadcastChannel('leader-election');
+const leaderLog = document.getElementById('leaderLog');
+let isLeader = false;
+let currentLeaderId = null;
+let electionCount = 0;
+let electionTimeout = null;
+const leaderCandidates = new Map();
+
+function renderLeader() {
+  const display = document.getElementById('leaderDisplay');
+  const icon = document.getElementById('leaderIcon');
+  const text = document.getElementById('leaderText');
+  document.getElementById('currentLeader').textContent = currentLeaderId || '---';
+  document.getElementById('electionCount').textContent = electionCount;
+
+  if (isLeader) {
+    display.className = 'leader-status is-leader';
+    icon.innerHTML = '&#9733;';
+    icon.classList.add('pulse');
+    text.textContent = 'This tab is the LEADER';
+  } else {
+    display.className = 'leader-status not-leader';
+    icon.innerHTML = '&#9711;';
+    icon.classList.remove('pulse');
+    text.textContent = currentLeaderId ? `Following leader: ${currentLeaderId}` : 'No leader elected';
+  }
+}
+
+function startElection() {
+  electionCount++;
+  leaderCandidates.clear();
+  leaderCandidates.set(TAB_ID, TAB_CREATED);
+  leaderChannel.postMessage({ type: 'election', tabId: TAB_ID, created: TAB_CREATED });
+  addLog(leaderLog, 'system', `Election #${electionCount} started`);
+
+  clearTimeout(electionTimeout);
+  electionTimeout = setTimeout(() => {
+    // Oldest tab wins
+    let oldestId = TAB_ID, oldestTime = TAB_CREATED;
+    for (const [id, created] of leaderCandidates) {
+      if (created < oldestTime || (created === oldestTime && id < oldestId)) {
+        oldestId = id;
+        oldestTime = created;
+      }
+    }
+    currentLeaderId = oldestId;
+    isLeader = (oldestId === TAB_ID);
+    if (isLeader) {
+      leaderChannel.postMessage({ type: 'leader-declared', tabId: TAB_ID });
+      addLog(leaderLog, 'sent', `Declared self as leader`);
+    }
+    renderLeader();
+  }, 600);
+}
+
+leaderChannel.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === 'election') {
+    leaderCandidates.set(d.tabId, d.created);
+    // Reply with our candidacy
+    leaderChannel.postMessage({ type: 'candidate', tabId: TAB_ID, created: TAB_CREATED });
+    addLog(leaderLog, 'recv', `Election candidate: ${d.tabId}`);
+  } else if (d.type === 'candidate') {
+    leaderCandidates.set(d.tabId, d.created);
+  } else if (d.type === 'leader-declared') {
+    currentLeaderId = d.tabId;
+    isLeader = false;
+    renderLeader();
+    addLog(leaderLog, 'recv', `Leader elected: ${d.tabId}`);
+  } else if (d.type === 'leave') {
+    if (d.tabId === currentLeaderId) {
+      addLog(leaderLog, 'system', `Leader ${d.tabId} left, re-electing...`);
+      setTimeout(startElection, 200);
+    }
+  }
+};
+
+function forceElection() {
+  addLog(leaderLog, 'system', 'Forced re-election');
+  startElection();
+}
+
+// Initial election after a brief delay to discover other tabs
+setTimeout(startElection, 300);
+
+// ===== 4. Log Out Everywhere =====
+const authChannel = new BroadcastChannel('auth');
+const authLog = document.getElementById('authLog');
+let loggedIn = true;
+
+function renderAuth() {
+  const display = document.getElementById('authDisplay');
+  const icon = document.getElementById('authIcon');
+  const text = document.getElementById('authText');
+  const logoutBtn = document.getElementById('logoutBtn');
+  const loginBtn = document.getElementById('loginBtn');
+
+  if (loggedIn) {
+    display.className = 'auth-display logged-in';
+    icon.innerHTML = '&#9989;';
+    text.textContent = 'Logged in as user@example.com';
+    logoutBtn.style.display = '';
+    loginBtn.style.display = 'none';
+  } else {
+    display.className = 'auth-display logged-out';
+    icon.innerHTML = '&#10060;';
+    text.textContent = 'Logged out';
+    logoutBtn.style.display = 'none';
+    loginBtn.style.display = '';
+  }
+}
+
+function doLogout() {
+  loggedIn = false;
+  renderAuth();
+  authChannel.postMessage({ type: 'logout', sender: TAB_ID });
+  addLog(authLog, 'sent', 'Logged out (broadcast to all tabs)');
+}
+
+function doLogin() {
+  loggedIn = true;
+  renderAuth();
+  authChannel.postMessage({ type: 'login', sender: TAB_ID });
+  addLog(authLog, 'sent', 'Logged in (broadcast to all tabs)');
+}
+
+authChannel.onmessage = (e) => {
+  const d = e.data;
+  if (d.type === 'logout') {
+    loggedIn = false;
+    renderAuth();
+    addLog(authLog, 'recv', `Logged out by ${d.sender}`);
+  } else if (d.type === 'login') {
+    loggedIn = true;
+    renderAuth();
+    addLog(authLog, 'recv', `Logged in by ${d.sender}`);
+  }
+};
+
+renderAuth();
+
+// ===== 5. Channel Monitor =====
+const monitorLog = document.getElementById('monitorLog');
+let monitorBC = null;
+let monitoring = false;
+
+// We monitor all internal channels by creating listeners on each
+const internalChannels = ['playground', 'shared-state', 'leader-election', 'auth', 'tab-presence'];
+const monitorListeners = [];
+
+function startInternalMonitoring() {
+  internalChannels.forEach(name => {
+    const ch = new BroadcastChannel(name);
+    ch.onmessage = (e) => {
+      if (!monitoring) return;
+      const payload = typeof e.data === 'object' ? JSON.stringify(e.data) : String(e.data);
+      addLog(monitorLog, 'recv', `[${name}] ${payload}`);
+    };
+    monitorListeners.push(ch);
+  });
+}
+
+function toggleMonitor() {
+  const btn = document.getElementById('monitorToggle');
+  if (monitoring) {
+    monitoring = false;
+    btn.textContent = 'Start Monitoring';
+    btn.classList.remove('danger');
+    btn.classList.add('primary');
+    addLog(monitorLog, 'system', 'Monitoring stopped');
+  } else {
+    monitoring = true;
+    btn.textContent = 'Stop Monitoring';
+    btn.classList.remove('primary');
+    btn.classList.add('danger');
+    addLog(monitorLog, 'system', 'Monitoring started on all channels');
+  }
+}
+
+function clearMonitor() {
+  monitorLog.innerHTML = '';
+}
+
+startInternalMonitoring();
+
+// ===== Presets =====
+const PRESETS = {
+  'hello': {
+    label: 'Hello World',
+    code: `// Simplest BroadcastChannel example
+const channel = new BroadcastChannel('demo');
+
+// Send
+channel.postMessage('Hello from Tab ${TAB_ID}!');
+
+// Receive
+channel.onmessage = (e) => console.log(e.data);`,
+    action: () => {
+      msgInput.value = `Hello from Tab ${TAB_ID}!`;
+      sendMessage();
+    }
+  },
+  'counter': {
+    label: 'Sync Counter',
+    code: `// Synchronized counter across tabs
+const ch = new BroadcastChannel('shared-state');
+let count = 0;
+
+function increment() {
+  count++;
+  ch.postMessage({ key: 'counter', value: count });
+  render();
+}
+
+ch.onmessage = (e) => {
+  if (e.data.key === 'counter') {
+    count = e.data.value;
+    render();
+  }
+};`,
+    action: () => { updateState('counter', 1); }
+  },
+  'theme': {
+    label: 'Theme Toggle',
+    code: `// Toggle theme across all tabs
+const ch = new BroadcastChannel('shared-state');
+
+function toggleTheme() {
+  const next = currentTheme === 'dark' ? 'light' : 'dark';
+  document.body.dataset.theme = next;
+  ch.postMessage({ key: 'theme', value: next });
+}
+
+ch.onmessage = (e) => {
+  if (e.data.key === 'theme') {
+    document.body.dataset.theme = e.data.value;
+  }
+};`,
+    action: () => {
+      const next = sharedState.theme === 'dark' ? 'light' : 'dark';
+      updateState('theme', next);
+    }
+  },
+  'broadcast-json': {
+    label: 'JSON Broadcast',
+    code: `// BroadcastChannel supports structured data natively
+const ch = new BroadcastChannel('playground');
+
+ch.postMessage({
+  type: 'user-action',
+  payload: {
+    action: 'click',
+    target: '#submit-btn',
+    timestamp: Date.now(),
+    metadata: { x: 120, y: 340 }
+  }
+});
+
+// No JSON.parse needed - data arrives as an object
+ch.onmessage = (e) => {
+  console.log(e.data.payload.action); // 'click'
+};`,
+    action: () => {
+      const payload = {
+        type: 'chat',
+        text: JSON.stringify({ action: 'click', target: '#submit-btn', x: 120, y: 340 }),
+        sender: TAB_ID,
+        timestamp: Date.now()
+      };
+      msgChannel.postMessage(payload);
+      addLog(msgLog, 'sent', `[${TAB_ID}] ${payload.text}`);
+    }
+  },
+  'ping': {
+    label: 'Ping/Pong',
+    code: `// Ping/Pong latency test between tabs
+const ch = new BroadcastChannel('playground');
+
+function ping() {
+  ch.postMessage({
+    type: 'chat', sender: myId,
+    text: 'PING ' + Date.now()
+  });
+}
+
+ch.onmessage = (e) => {
+  if (e.data.text?.startsWith('PING')) {
+    const t = parseInt(e.data.text.split(' ')[1]);
+    ch.postMessage({
+      type: 'chat', sender: myId,
+      text: 'PONG ' + (Date.now() - t) + 'ms'
+    });
+  }
+};`,
+    action: () => {
+      const payload = { type: 'chat', text: `PING ${Date.now()}`, sender: TAB_ID, timestamp: Date.now() };
+      msgChannel.postMessage(payload);
+      addLog(msgLog, 'sent', `[${TAB_ID}] ${payload.text}`);
+    }
+  },
+  'typing': {
+    label: 'Typing Indicator',
+    code: `// Typing indicator across tabs
+const ch = new BroadcastChannel('playground');
+
+inputEl.addEventListener('input', () => {
+  ch.postMessage({
+    type: 'chat', sender: myId,
+    text: myId + ' is typing...'
+  });
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => {
+    ch.postMessage({
+      type: 'chat', sender: myId,
+      text: myId + ' stopped typing'
+    });
+  }, 1000);
+});`,
+    action: () => {
+      const payload = { type: 'chat', text: `${TAB_ID} is typing...`, sender: TAB_ID, timestamp: Date.now() };
+      msgChannel.postMessage(payload);
+      addLog(msgLog, 'sent', `[${TAB_ID}] ${payload.text}`);
+      setTimeout(() => {
+        const p2 = { type: 'chat', text: `${TAB_ID} stopped typing`, sender: TAB_ID, timestamp: Date.now() };
+        msgChannel.postMessage(p2);
+        addLog(msgLog, 'sent', `[${TAB_ID}] ${p2.text}`);
+      }, 1500);
+    }
+  },
+  'notification': {
+    label: 'Cross-Tab Notification',
+    code: `// Send a notification to all tabs
+const ch = new BroadcastChannel('playground');
+
+ch.postMessage({
+  type: 'chat', sender: 'system',
+  text: 'New deployment: v2.1.0 is live!'
+});
+
+// Handle in other tabs
+ch.onmessage = (e) => {
+  if (e.data.sender === 'system') {
+    showBanner(e.data.text);
+  }
+};`,
+    action: () => {
+      const payload = { type: 'chat', text: `System: New deployment v${(Math.random()*10).toFixed(1)}.0 is live!`, sender: TAB_ID, timestamp: Date.now() };
+      msgChannel.postMessage(payload);
+      addLog(msgLog, 'sent', `[${TAB_ID}] ${payload.text}`);
+    }
+  }
+};
+
+document.getElementById('presetsBar').addEventListener('click', (e) => {
+  const btn = e.target.closest('.preset-btn');
+  if (!btn) return;
+  const key = btn.dataset.preset;
+  const preset = PRESETS[key];
+  if (!preset) return;
+
+  // Highlight active
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+
+  // Show code
+  const codeBlock = document.getElementById('presetCode');
+  codeBlock.style.display = '';
+  document.getElementById('presetCodePre').textContent = preset.code;
+
+  // Execute action
+  preset.action();
+});
+
+// ===== Heartbeat for tab presence (every 5s) =====
+setInterval(() => {
+  presenceChannel.postMessage({ type: 'heartbeat', tabId: TAB_ID, created: TAB_CREATED });
+}, 5000);
+
+// Clean stale tabs (not seen for 12s)
+setInterval(() => {
+  // We rely on heartbeat; tabs that don't heartbeat get cleaned when they leave
+}, 12000);
+</script>
+</body>
+</html>
